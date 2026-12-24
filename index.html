@@ -6,9 +6,7 @@
 <title>Мои цели</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-:root{--bg:var(--tg-theme-bg-color,#14161a);--card:var(--tg-theme-secondary-bg-color,#1f232a);
---text:var(--tg-theme-text-color,#f2f2f2);--hint:var(--tg-theme-hint-color,#8b919b);
---accent:var(--tg-theme-button-color,#3b82f6);--on-accent:var(--tg-theme-button-text-color,#fff)}
+:root{--bg:#111418;--card:#1c2127;--text:#f3f4f5;--hint:#9aa3ad;--accent:#c8f560;--on-accent:#17210a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.35 -apple-system,Roboto,sans-serif}
 main{padding:12px 12px 170px}
@@ -18,14 +16,14 @@ h1{font-size:24px;margin:4px 4px 12px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .check{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0}
 .check i{width:24px;height:24px;border-radius:50%;border:2px solid var(--hint);display:grid;place-items:center;font-style:normal;font-size:14px}
-.done .check i{background:#2fae66;border-color:#2fae66;color:#fff}
+.done .check i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .title{flex:1;text-align:left;padding:10px 4px;overflow-wrap:anywhere}
 .done>.row .title{color:var(--hint);text-decoration:line-through}
 .title small{display:block;color:var(--hint);font-size:13px}
 .arrow{color:var(--hint);display:inline-block;width:18px}
 .more{width:44px;height:44px;flex:none;color:var(--hint);font-size:22px}
 .bar{height:4px;margin:0 16px 8px 44px;border-radius:2px;background:#8884}
-.bar i{display:block;height:100%;border-radius:2px;background:#2fae66}
+.bar i{display:block;height:100%;border-radius:2px;background:var(--accent)}
 .kids{margin-left:18px;border-left:2px solid #8884}
 .empty{color:var(--hint);text-align:center;padding:48px 20px}
 .fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:var(--accent);color:var(--on-accent);
@@ -43,6 +41,19 @@ nav button.on{color:var(--accent)}
 .sheet textarea{width:100%;height:40vh;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
 .sheet input{width:100%;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
 .status{position:fixed;left:0;right:0;top:0;background:var(--accent);color:var(--on-accent);text-align:center;font-size:14px;padding:8px;z-index:3}
+.date{color:var(--hint);margin:2px 4px 8px;}
+.date::first-letter{text-transform:uppercase}
+.today{background:var(--accent);color:var(--on-accent);border-radius:18px;padding:14px 14px 12px;margin-bottom:10px}
+.today .big{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 0;font-size:21px;font-weight:600}
+.today .big i{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-style:normal;font-size:16px}
+.today .done-task span{text-decoration:line-through;opacity:.6}
+.money{display:block;width:100%;text-align:left;background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.money .line{display:flex;justify-content:space-between;gap:10px;margin:8px 0 4px}
+.money .line b{font-weight:600;color:var(--accent);white-space:nowrap}
+.money .bar{margin:0}
+.head{display:flex;align-items:center;gap:8px;margin:6px 4px}
+.head h2{flex:1;font-size:18px;margin:0}
+.sheet label{display:block;color:var(--hint);font-size:13px;margin:0 4px 4px}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
 </head>
@@ -111,12 +122,21 @@ var store = inTelegram ? {
   save: function (g) {
     push(function (done) { tg.CloudStorage.setItem("g" + g.id, JSON.stringify(g), done); });
   },
+  loadMoney: function (done) {
+    tg.CloudStorage.getItem("money", function (err, value) { if (!err && value) money = JSON.parse(value); done(err); });
+  },
+  saveMoney: function () {
+    var value = JSON.stringify(money);
+    push(function (done) { tg.CloudStorage.setItem("money", value, done); });
+  },
   remove: function (ids) {
     push(function (done) { tg.CloudStorage.removeItems(ids.map(function (id) { return "g" + id; }), done); });
   }
 } : {
   load: function (done) { done(null, local("goals") || {}); },
   save: function () { local("goals", goals); },
+  loadMoney: function (done) { money = local("money") || {}; done(); },
+  saveMoney: function () { local("money", money); },
   remove: function () { local("goals", goals); }
 };
 
@@ -251,7 +271,8 @@ function row(g, nested) {
     open[g.id] = !open[g.id]; local("open", open); render();
   });
   if (list.length) title.appendChild(el("span", "arrow", open[g.id] ? "▼" : "▶"));
-  title.appendChild(document.createTextNode((g.focus ? "⭐ " : "") + g.title));
+  var icon = nested && goals[g.parent] && !goals[g.parent].parent ? iconFor(g.title) + " " : "";
+  title.appendChild(document.createTextNode(icon + (g.focus ? "⭐ " : "") + g.title));
   var p = progress(g);
   if (list.length) title.appendChild(el("small", "", "Выполнено " + p[0] + " из " + p[1]));
   else if (!nested && g.parent) title.appendChild(el("small", "", goals[g.parent] ? goals[g.parent].title : ""));
@@ -271,6 +292,75 @@ function row(g, nested) {
   }
   return box;
 }
+function iconFor(title) {
+  if (/деньг|долг|капитал/i.test(title)) return "💰";
+  if (/дело|бизнес|доход/i.test(title)) return "💼";
+  if (/спорт|бег|марафон/i.test(title)) return "🏃";
+  if (/семь|характер/i.test(title)) return "❤️";
+  return "🎯";
+}
+function two(n) { return (n < 10 ? "0" : "") + n; }
+function todayCard(all) {
+  var now = new Date(), stamp = new RegExp("(^|\\s)" + two(now.getDate()) + "\\." + two(now.getMonth() + 1) + ":");
+  var tasks = all.filter(function (g) { return stamp.test(g.title); });
+  var box = el("div", "today");
+  box.appendChild(el("div", "", "Сегодня"));
+  tasks.concat(all.filter(function (g) { return g.focus && !g.done && tasks.indexOf(g) < 0; })).forEach(function (g) {
+    var line = button("big" + (g.done ? " done-task" : ""), "", function () { change(g, "done", !g.done); });
+    line.append(el("i", "", g.done ? "✓" : ""), el("span", "", g.title.replace(/^.*?\d\d\.\d\d:\s*/, "")));
+    box.appendChild(line);
+  });
+  if (box.children.length === 1) box.appendChild(el("div", "big", "Нет задач по плану. Добавь цель в фокус."));
+  var race = all.filter(function (g) { return /полумарафон/i.test(g.title) && /\d\d\.\d\d:/.test(g.title); })[0];
+  if (race) {
+    var d = race.title.match(/(\d\d)\.(\d\d):/), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    var start = Date.UTC(now.getFullYear(), d[2] - 1, +d[1]);
+    if (start < today) start = Date.UTC(now.getFullYear() + 1, d[2] - 1, +d[1]);
+    var days = Math.round((start - today) / 864e5);
+    if (days < 180) box.appendChild(el("div", "", days ? "До полумарафона дней: " + days : "Старт сегодня!"));
+  }
+  return box;
+}
+var money = {};
+var MONEY = [["saved", "Накоплено"], ["savedGoal", "Цель накоплений"], ["debt", "Долг"], ["income", "Доход в месяц"], ["incomeGoal", "Цель дохода в месяц"]];
+function rub(n) { return n === undefined ? "—" : n.toLocaleString("ru-RU") + " ₽"; }
+function moneyCard() {
+  var box = button("money", "", editMoney);
+  function line(name, value, part, whole) {
+    var row = el("div", "line");
+    row.append(el("span", "", name), el("b", "", value));
+    box.appendChild(row);
+    if (whole) {
+      var bar = el("div", "bar"), fill = el("i");
+      fill.style.width = Math.min(100, Math.round(100 * (part || 0) / whole)) + "%";
+      bar.appendChild(fill); box.appendChild(bar);
+    }
+  }
+  box.appendChild(el("div", "", "💰 Деньги · нажми, чтобы изменить"));
+  line("Накоплено", rub(money.saved) + (money.savedGoal ? " из " + rub(money.savedGoal) : ""), money.saved, money.savedGoal);
+  line("Долг", rub(money.debt));
+  line("Доход в месяц", rub(money.income) + (money.incomeGoal ? " из " + rub(money.incomeGoal) : ""), money.income, money.incomeGoal);
+  return box;
+}
+function editMoney() {
+  sheet("Мои деньги, ₽", function (box, close) {
+    var inputs = MONEY.map(function (f) {
+      var label = el("label", "", f[1]), input = el("input");
+      input.inputMode = "numeric";
+      input.value = money[f[0]] === undefined ? "" : money[f[0]];
+      label.appendChild(input); box.appendChild(label);
+      return [f[0], input];
+    });
+    box.appendChild(button("main", "Сохранить", function () {
+      var next = {};
+      inputs.forEach(function (x) {
+        var digits = x[1].value.replace(/\D/g, "");
+        if (digits) next[x[0]] = +digits;
+      });
+      money = next; store.saveMoney(); close(); render();
+    }));
+  });
+}
 function card(g, nested) {
   var node = el("div", "card");
   node.appendChild(row(g, nested));
@@ -282,8 +372,19 @@ function render() {
   main.textContent = ""; nav.textContent = "";
   var all = Object.keys(goals).map(function (k) { return goals[k]; });
   if (tab === "goals") {
-    main.appendChild(el("h1", "", "Мои цели"));
-    kids(0).forEach(function (g) { main.appendChild(card(g, true)); });
+    main.appendChild(el("div", "date", new Date().toLocaleDateString("ru-RU", {weekday: "long", day: "numeric", month: "long"})));
+    if (all.length) main.appendChild(todayCard(all));
+    main.appendChild(moneyCard());
+    var roots = kids(0), big = roots.filter(function (g) { return kids(g.id).length; });
+    big.forEach(function (g) {
+      var head = el("div", "head"), p = progress(g);
+      var more = button("more", "⋯", function () { menu(g); });
+      more.setAttribute("aria-label", "Действия: " + g.title);
+      head.append(el("h2", "", g.title + " · " + p[0] + " из " + p[1]), more);
+      main.appendChild(head);
+      kids(g.id).forEach(function (k) { main.appendChild(card(k, true)); });
+    });
+    roots.filter(function (g) { return !kids(g.id).length; }).forEach(function (g) { main.appendChild(card(g, true)); });
     if (!all.length) main.appendChild(el("p", "empty", "Пока пусто. Нажми «＋ Цель» и напиши главную цель."));
   } else if (tab === "focus") {
     main.appendChild(el("h1", "", "Фокус"));
@@ -314,7 +415,8 @@ store.load(function (err, loaded) {
     document.getElementById("main").textContent = "Не удалось загрузить цели. Закрой приложение и открой снова.";
     return;
   }
-  goals = loaded; render();
+  goals = loaded;
+  store.loadMoney(function () { render(); });
 });
 </script>
 </body>
