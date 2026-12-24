@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Мои цели</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#14161a);--card:var(--tg-theme-secondary-bg-color,#1f232a);
+--text:var(--tg-theme-text-color,#f2f2f2);--hint:var(--tg-theme-hint-color,#8b919b);
+--accent:var(--tg-theme-button-color,#3b82f6);--on-accent:var(--tg-theme-button-text-color,#fff)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.35 -apple-system,Roboto,sans-serif}
+main{padding:12px 12px 170px}
+h1{font-size:24px;margin:4px 4px 12px}
+.card{background:var(--card);border-radius:14px;margin-bottom:10px;padding:2px 0}
+.row{display:flex;align-items:center;min-height:52px;padding-right:4px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.check{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0}
+.check i{width:24px;height:24px;border-radius:50%;border:2px solid var(--hint);display:grid;place-items:center;font-style:normal;font-size:14px}
+.done .check i{background:#2fae66;border-color:#2fae66;color:#fff}
+.title{flex:1;text-align:left;padding:10px 4px;overflow-wrap:anywhere}
+.done>.row .title{color:var(--hint);text-decoration:line-through}
+.title small{display:block;color:var(--hint);font-size:13px}
+.arrow{color:var(--hint);display:inline-block;width:18px}
+.more{width:44px;height:44px;flex:none;color:var(--hint);font-size:22px}
+.bar{height:4px;margin:0 16px 8px 44px;border-radius:2px;background:#8884}
+.bar i{display:block;height:100%;border-radius:2px;background:#2fae66}
+.kids{margin-left:18px;border-left:2px solid #8884}
+.empty{color:var(--hint);text-align:center;padding:48px 20px}
+.fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:var(--accent);color:var(--on-accent);
+border-radius:28px;padding:16px 20px;font-weight:600;box-shadow:0 4px 14px #0006}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:10px 0 12px;font-size:13px;color:var(--hint)}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--accent)}
+.shade{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-end;z-index:2}
+.sheet{width:100%;background:var(--card);border-radius:18px 18px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom));max-height:85vh;overflow:auto}
+.sheet h2{font-size:17px;margin:4px 4px 12px;overflow-wrap:anywhere}
+.sheet button{display:block;width:100%;text-align:left;padding:14px 12px;border-radius:10px}
+.sheet button.main{background:var(--accent);color:var(--on-accent);text-align:center;font-weight:600}
+.sheet button.danger{color:#ef5b5b}
+.sheet input{width:100%;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
+.toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
+</style>
+</head>
+<body>
+<main id="main"><p class="empty">Загружаю…</p></main>
+<button class="fab" id="fab" hidden>＋ Цель</button>
+<nav id="nav"></nav>
+<script>
+"use strict";
+var tg = window.Telegram && window.Telegram.WebApp;
+var inTelegram = !!(tg && tg.initData && tg.isVersionAtLeast("6.9"));
+var BOARDS = {plan: "🗓 Запланированы", work: "🔨 В работе", check: "👀 На контроле"};
+var TABS = [["goals", "🎯", "Цели"], ["focus", "⭐", "Фокус"], ["boards", "📋", "Доски"]];
+var goals = {}, tab = "goals", open = {};
+
+if (tg) {
+  tg.ready(); tg.expand();
+  if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes(); // листание не закрывает приложение
+}
+
+function local(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) { return null; }
+}
+
+// Каждая цель лежит в своём ключе: в облаке Telegram у значения есть предел длины.
+var store = inTelegram ? {
+  load: function (done) {
+    tg.CloudStorage.getKeys(function (err, keys) {
+      if (err) return done(err);
+      keys = keys.filter(function (k) { return /^g\d+/.test(k); });
+      if (!keys.length) return done(null, {});
+      tg.CloudStorage.getItems(keys, function (err2, values) {
+        if (err2) return done(err2);
+        var all = {};
+        keys.forEach(function (k) { if (values[k]) { var g = JSON.parse(values[k]); all[g.id] = g; } });
+        done(null, all);
+      });
+    });
+  },
+  save: function (g) {
+    tg.CloudStorage.setItem("g" + g.id, JSON.stringify(g), function (err) { if (err) toast("Не сохранилось: " + err); });
+  },
+  remove: function (ids) {
+    tg.CloudStorage.removeItems(ids.map(function (id) { return "g" + id; }), function (err) { if (err) toast("Не удалилось: " + err); });
+  }
+} : {
+  load: function (done) { done(null, local("goals") || {}); },
+  save: function () { local("goals", goals); },
+  remove: function () { local("goals", goals); }
+};
+
+function el(tag, cls, text) {
+  var node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(cls, text, action) {
+  var node = el("button", cls, text);
+  node.onclick = action;
+  return node;
+}
+function toast(text) {
+  var node = el("div", "toast", text);
+  document.body.appendChild(node);
+  setTimeout(function () { node.remove(); }, 4000);
+}
+function kids(parent) {
+  return Object.keys(goals).map(function (k) { return goals[k]; })
+    .filter(function (g) { return g.parent === parent; })
+    .sort(function (a, b) { return a.id - b.id; });
+}
+function progress(g) { // [выполнено, всего] по конечным целям ветки
+  var list = kids(g.id);
+  if (!list.length) return [g.done ? 1 : 0, 1];
+  var sum = list.map(progress).reduce(function (a, b) { return [a[0] + b[0], a[1] + b[1]]; });
+  return g.done ? [sum[1], sum[1]] : sum;
+}
+function change(g, field, value) {
+  g[field] = value; store.save(g);
+  if (tg && tg.isVersionAtLeast("6.1")) tg.HapticFeedback.selectionChanged();
+  render();
+}
+function add(parent, title) {
+  var id = Date.now();
+  goals[id] = {id: id, parent: parent, title: title, done: false, focus: false, board: ""};
+  if (parent) { open[parent] = true; local("open", open); }
+  store.save(goals[id]); render();
+}
+function remove(g) {
+  var ids = [];
+  (function collect(item) { ids.push(item.id); kids(item.id).forEach(collect); })(g);
+  ids.forEach(function (id) { delete goals[id]; });
+  store.remove(ids); render();
+}
+
+function sheet(title, build) {
+  var shade = el("div", "shade"), box = el("div", "sheet");
+  function close() { shade.remove(); }
+  shade.onclick = function (e) { if (e.target === shade) close(); };
+  box.appendChild(el("h2", "", title));
+  build(box, close);
+  shade.appendChild(box);
+  document.body.appendChild(shade);
+}
+function ask(title, value, done) {
+  sheet(title, function (box, close) {
+    var input = el("input");
+    input.value = value; input.maxLength = 200; input.placeholder = "Название цели";
+    function save() {
+      var text = input.value.trim();
+      if (text) { close(); done(text); }
+    }
+    input.onkeydown = function (e) { if (e.key === "Enter") save(); };
+    box.appendChild(input);
+    box.appendChild(button("main", "Сохранить", save));
+    setTimeout(function () { input.focus(); }, 50);
+  });
+}
+function menu(g) {
+  sheet(g.title, function (box, close) {
+    function item(text, action, cls) {
+      box.appendChild(button(cls || "", text, function () { close(); action(); }));
+    }
+    item("＋ Добавить подцель", function () { ask("Новая подцель", "", function (t) { add(g.id, t); }); });
+    item(g.focus ? "★ Убрать из фокуса" : "⭐ В фокус", function () { change(g, "focus", !g.focus); });
+    Object.keys(BOARDS).forEach(function (key) {
+      item((g.board === key ? "✓ " : "") + BOARDS[key], function () { change(g, "board", g.board === key ? "" : key); });
+    });
+    item("✏️ Переименовать", function () { ask("Новое название", g.title, function (t) { change(g, "title", t); }); });
+    item("🗑 Удалить", function () {
+      sheet("Удалить «" + g.title + "» и все подцели? Вернуть будет нельзя.", function (b, closeConfirm) {
+        b.appendChild(button("danger", "Да, удалить", function () { closeConfirm(); remove(g); }));
+        b.appendChild(button("", "Отмена", closeConfirm));
+      });
+    }, "danger");
+  });
+}
+
+function row(g, nested) {
+  var list = nested ? kids(g.id) : [];
+  var box = el("div", g.done ? "done" : "");
+  var line = el("div", "row");
+  var check = button("check", "", function () { change(g, "done", !g.done); });
+  check.setAttribute("aria-label", "Выполнено: " + g.title);
+  check.appendChild(el("i", "", g.done ? "✓" : ""));
+  var title = button("title", "", function () {
+    if (!list.length) return menu(g);
+    open[g.id] = !open[g.id]; local("open", open); render();
+  });
+  if (list.length) title.appendChild(el("span", "arrow", open[g.id] ? "▼" : "▶"));
+  title.appendChild(document.createTextNode((g.focus ? "⭐ " : "") + g.title));
+  var p = progress(g);
+  if (list.length) title.appendChild(el("small", "", "Выполнено " + p[0] + " из " + p[1]));
+  else if (!nested && g.parent) title.appendChild(el("small", "", goals[g.parent] ? goals[g.parent].title : ""));
+  var more = button("more", "⋯", function () { menu(g); });
+  more.setAttribute("aria-label", "Действия: " + g.title);
+  line.append(check, title, more);
+  box.appendChild(line);
+  if (list.length) {
+    var bar = el("div", "bar"), fill = el("i");
+    fill.style.width = Math.round(100 * p[0] / p[1]) + "%";
+    bar.appendChild(fill); box.appendChild(bar);
+    if (open[g.id]) {
+      var inner = el("div", "kids");
+      list.forEach(function (k) { inner.appendChild(row(k, true)); });
+      box.appendChild(inner);
+    }
+  }
+  return box;
+}
+function card(g, nested) {
+  var node = el("div", "card");
+  node.appendChild(row(g, nested));
+  return node;
+}
+
+function render() {
+  var main = document.getElementById("main"), nav = document.getElementById("nav");
+  main.textContent = ""; nav.textContent = "";
+  var all = Object.keys(goals).map(function (k) { return goals[k]; });
+  if (tab === "goals") {
+    main.appendChild(el("h1", "", "Мои цели"));
+    kids(0).forEach(function (g) { main.appendChild(card(g, true)); });
+    if (!all.length) main.appendChild(el("p", "empty", "Пока пусто. Нажми «＋ Цель» и напиши главную цель."));
+  } else if (tab === "focus") {
+    main.appendChild(el("h1", "", "Фокус"));
+    var focused = all.filter(function (g) { return g.focus && !g.done; });
+    focused.forEach(function (g) { main.appendChild(card(g, false)); });
+    if (!focused.length) main.appendChild(el("p", "empty", "Здесь цели, по которым ты сейчас двигаешься. Нажми «⋯» у цели и выбери «В фокус»."));
+  } else {
+    Object.keys(BOARDS).forEach(function (key) {
+      var found = all.filter(function (g) { return g.board === key && !g.done; });
+      main.appendChild(el("h1", "", BOARDS[key] + " · " + found.length));
+      found.forEach(function (g) { main.appendChild(card(g, false)); });
+    });
+  }
+  document.getElementById("fab").hidden = tab !== "goals";
+  TABS.forEach(function (t) {
+    var b = button(tab === t[0] ? "on" : "", "", function () { tab = t[0]; render(); window.scrollTo(0, 0); });
+    b.append(el("span", "", t[1]), document.createTextNode(t[2]));
+    nav.appendChild(b);
+  });
+}
+
+document.getElementById("fab").onclick = function () {
+  ask("Новая основная цель", "", function (t) { add(0, t); });
+};
+open = local("open") || {};
+store.load(function (err, loaded) {
+  if (err) {
+    document.getElementById("main").textContent = "Не удалось загрузить цели. Закрой приложение и открой снова.";
+    return;
+  }
+  goals = loaded; render();
+});
+</script>
+</body>
+</html>
