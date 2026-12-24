@@ -140,7 +140,9 @@ function add(parent, title) { create(parent, title); render(); }
 // Каждая строка списка — цель; «- » в начале делает её подцелью строки выше, «-- » — ещё уровнем ниже.
 function addList(parent, text) {
   var stack = [];
-  text.split("\n").forEach(function (line) {
+  // Клавиатура Apple сама склеивает «--» в длинное тире: считаем его за два дефиса.
+  text.replace(/^([ \t\-–—]+)/gm, function (dashes) { return dashes.replace(/—/g, "--").replace(/–/g, "-"); })
+    .split("\n").forEach(function (line) {
     var m = line.match(/^\s*((?:-\s*)*)(.*)$/), title = m[2].trim().slice(0, 200);
     if (!title) return;
     var depth = Math.min(m[1].replace(/\s/g, "").length, stack.length);
