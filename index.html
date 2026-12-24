@@ -74,6 +74,16 @@ nav button.on{color:var(--accent)}
 .spend b,.spend small{display:block}
 .spend small{color:var(--hint)}
 .spend .more{width:32px}
+.block{font-size:18px;margin:4px 4px 8px}
+.budget .block{margin:0 0 8px}
+.budget .sum{font-size:24px;font-weight:700}
+.budget small{display:block;color:var(--hint);font-size:13px;margin:2px 0 6px}
+.debt{border-top:1px solid #8883;padding:10px 0 4px}
+.debt .name{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:0 0 4px}
+.debt .name b{white-space:nowrap}
+.debt .next{color:var(--accent)}
+.debt .pay{width:100%;border:1px solid var(--accent);color:var(--accent);border-radius:10px;padding:10px;font-weight:600}
+.budget button.link{width:100%;color:var(--hint);padding:12px 0 2px}
 .tip{color:var(--hint);font-size:13px;margin:0 4px 10px}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
@@ -87,7 +97,7 @@ nav button.on{color:var(--accent)}
 var tg = window.Telegram && window.Telegram.WebApp;
 var inTelegram = !!(tg && tg.initData && tg.isVersionAtLeast("6.9"));
 var BOARDS = {plan: "🗓 Запланированы", work: "🔨 В работе", check: "👀 На контроле"};
-var TABS = [["goals", "🎯", "Цели"], ["money", "💰", "Деньги"], ["focus", "⭐", "Фокус"], ["boards", "📋", "Доски"]];
+var TABS = [["goals", "🎯", "Цели"], ["money", "💰", "Деньги"]];
 var goals = {}, tab = "goals", open = {};
 
 if (tg) {
@@ -149,17 +159,21 @@ var store = inTelegram ? {
   loadBudget: function (done) {
     tg.CloudStorage.getKeys(function (err, keys) {
       if (err) return done(err);
-      keys = keys.filter(function (k) { return k === "wallet" || /^e\d+/.test(k); });
+      keys = keys.filter(function (k) { return k === "wallet" || k === "debts" || /^e\d+/.test(k); });
       if (!keys.length) return done();
       tg.CloudStorage.getItems(keys, function (err2, values) {
         if (!err2) keys.forEach(function (k) {
           if (!values[k]) return;
           var v = JSON.parse(values[k]);
-          if (k === "wallet") wallet = v; else spends[v.id] = v;
+          if (k === "wallet") wallet = v; else if (k === "debts") debts = v; else spends[v.id] = v;
         });
         done(err2);
       });
     });
+  },
+  saveDebts: function () {
+    var value = JSON.stringify(debts);
+    push(function (done) { tg.CloudStorage.setItem("debts", value, done); });
   },
   saveWallet: function () {
     var value = JSON.stringify(wallet);
@@ -183,8 +197,9 @@ var store = inTelegram ? {
   save: function () { local("goals", goals); },
   loadMoney: function (done) { money = local("money") || {}; done(); },
   saveMoney: function () { local("money", money); },
-  loadBudget: function (done) { wallet = local("wallet") || {}; spends = local("spends") || {}; done(); },
+  loadBudget: function (done) { wallet = local("wallet") || {}; debts = local("debts") || []; spends = local("spends") || {}; done(); },
   saveWallet: function () { local("wallet", wallet); },
+  saveDebts: function () { local("debts", debts); },
   saveSpend: function () { local("spends", spends); },
   removeSpend: function () { local("spends", spends); },
   remove: function () { local("goals", goals); }
@@ -302,10 +317,6 @@ function menu(g) {
     }
     item("＋ Добавить подцель", function () { ask("Новая подцель", "", function (t) { add(g.id, t); }); });
     item("📋 Добавить списком", function () { askList(g); });
-    item(g.focus ? "★ Убрать из фокуса" : "⭐ В фокус", function () { change(g, "focus", !g.focus); });
-    Object.keys(BOARDS).forEach(function (key) {
-      item((g.board === key ? "✓ " : "") + BOARDS[key], function () { change(g, "board", g.board === key ? "" : key); });
-    });
     item("✏️ Переименовать", function () { ask("Новое название", g.title, function (t) { change(g, "title", t); }); });
     item("🗑 Удалить", function () {
       sheet("Удалить «" + g.title + "» и все подцели? Вернуть будет нельзя.", function (b, closeConfirm) {
@@ -367,7 +378,7 @@ function todayCard(all) {
     line.append(el("i", "", g.done ? "✓" : ""), el("span", "", g.title.replace(/^.*?\d\d\.\d\d:\s*/, "")));
     box.appendChild(line);
   });
-  if (box.children.length === 1) box.appendChild(el("div", "big", "Нет задач по плану. Добавь цель в фокус."));
+  if (box.children.length === 1) box.appendChild(el("div", "big", "На сегодня задач по плану нет."));
   var race = all.filter(function (g) { return /полумарафон/i.test(g.title) && /\d\d\.\d\d:/.test(g.title); })[0];
   if (race) {
     var d = race.title.match(/(\d\d)\.(\d\d):/), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -395,7 +406,7 @@ function moneyCard() {
   }
   box.appendChild(el("div", "", "🎯 Финансовые цели · нажми, чтобы изменить"));
   line("Накоплено", rub(money.saved) + (money.savedGoal ? " из " + rub(money.savedGoal) : ""), money.saved, money.savedGoal);
-  line("Долг", rub(money.debt));
+  line("Долг", rub(debts.length ? debtLeft() : money.debt));
   line("Доход в месяц", rub(money.income) + (money.incomeGoal ? " из " + rub(money.incomeGoal) : ""), money.income, money.incomeGoal);
   return box;
 }
@@ -443,10 +454,11 @@ function field(box, name, value, numeric) {
   return input;
 }
 // inc — приход; без него запись считается расходом
-function addRecord(sum, how, note, inc) {
+function addRecord(sum, how, note, inc, debt) {
   var id = lastId = Math.max(Date.now(), lastId + 1), now = new Date();
   var x = {id: id, sum: sum, how: how, note: note, rate: how === "cash" ? rate.idr : undefined, month: now.getFullYear() + "-" + two(now.getMonth() + 1), day: two(now.getDate()) + "." + two(now.getMonth() + 1)};
   if (inc) x.inc = true;
+  if (debt) x.debt = debt;
   // приход заводит остаток сам; расход без вписанного остатка его не трогает
   x.applied = inc || wallet[how] !== undefined;
   if (x.applied) { wallet[how] = (wallet[how] || 0) + (inc ? sum : -sum); store.saveWallet(); }
@@ -455,6 +467,7 @@ function addRecord(sum, how, note, inc) {
 }
 function removeSpend(x) {
   delete spends[x.id];
+  debts.forEach(function (d) { if (d.id === x.debt) { d.paid = Math.max(0, paidOf(d) - x.sum); store.saveDebts(); } });
   if (x.applied !== false && wallet[x.how] !== undefined) { wallet[x.how] += x.inc ? -x.sum : x.sum; store.saveWallet(); }
   store.removeSpend(x.id); render();
 }
@@ -530,6 +543,81 @@ function budgetCard() {
   box.appendChild(cols);
   return box;
 }
+var debts = [];
+function rubles(n) { return n.toLocaleString("ru-RU") + " ₽"; }
+function paidOf(d) { return Math.min(d.total, Math.max(0, d.paid || 0)); }
+function debtLeft() { return debts.reduce(function (t, d) { return t + d.total - paidOf(d); }, 0); }
+function saveDebts() { store.saveDebts(); render(); }
+function progressBar(part, whole) {
+  var bar = el("div", "bar"), fill = el("i");
+  fill.style.width = (whole ? Math.round(100 * part / whole) : 0) + "%";
+  bar.appendChild(fill);
+  return bar;
+}
+function editDebt(d) {
+  sheet(d ? "Долг" : "Новый долг", function (box, close) {
+    var name = field(box, "Кому и за что", d && d.name), total = field(box, "Сумма долга, ₽", d && d.total, true);
+    var paid = d && field(box, "Уже выплачено, ₽", paidOf(d), true);
+    box.appendChild(button("main", "Сохранить", function () {
+      var title = name.value.trim().slice(0, 60), sum = number(total.value);
+      if (!title || !sum) return toast("Напиши название и сумму");
+      if (d) { d.name = title; d.total = sum; d.paid = number(paid.value) || 0; }
+      else debts.push({id: lastId = Math.max(Date.now(), lastId + 1), name: title, total: sum, paid: 0});
+      close(); saveDebts();
+    }));
+    if (d) box.appendChild(button("danger", "Удалить долг", function () {
+      close();
+      sheet("Удалить долг «" + d.name + "»? Вернуть будет нельзя.", function (b, closeConfirm) {
+        b.appendChild(button("danger", "Да, удалить", function () { closeConfirm(); debts.splice(debts.indexOf(d), 1); saveDebts(); }));
+        b.appendChild(button("", "Отмена", closeConfirm));
+      });
+    }));
+  });
+}
+function payDebt(d) {
+  sheet("Платёж: " + d.name, function (box, close) {
+    var sum = field(box, "Сколько внёс, ₽ (осталось " + rubles(d.total - paidOf(d)) + ")", undefined, true);
+    function pay(fromCard) {
+      var n = number(sum.value);
+      if (!n) return toast("Напиши сумму");
+      n = Math.min(n, d.total - paidOf(d));
+      close();
+      d.paid = paidOf(d) + n;
+      store.saveDebts();
+      if (fromCard) addRecord(n, "card", "Долг: " + d.name, false, d.id); else render();
+      toast("Записано. Осталось по этому долгу " + rubles(d.total - paidOf(d)));
+    }
+    box.appendChild(button("main", "Оплатил с карты", function () { pay(true); }));
+    box.appendChild(button("", "Другим способом (карту не трогать)", function () { pay(false); }));
+  });
+}
+function debtCard() {
+  var box = el("div", "budget"), total = debts.reduce(function (t, d) { return t + d.total; }, 0), left = debtLeft();
+  box.appendChild(el("h2", "block", "💳 Долги"));
+  if (debts.length) {
+    box.appendChild(el("div", "sum", "Осталось " + rubles(left)));
+    box.appendChild(el("small", "", "Закрыто " + rubles(total - left) + " из " + rubles(total) + " · " + Math.floor(100 * (total - left) / total) + "%"));
+    box.appendChild(progressBar(total - left, total));
+  }
+  // сначала самый маленький остаток («снежный ком»), закрытые — вниз
+  var order = debts.slice().sort(function (a, b) {
+    var x = a.total - paidOf(a), y = b.total - paidOf(b);
+    return (x === 0) - (y === 0) || x - y;
+  });
+  order.forEach(function (d, i) {
+    var rest = d.total - paidOf(d), item = el("div", "debt");
+    var head = button("name", "", function () { editDebt(d); });
+    head.append(el("span", "", (rest ? "" : "✅ ") + d.name + " ✎"), el("b", "", rest ? rubles(rest) : "закрыт"));
+    item.appendChild(head);
+    if (i === 0 && rest) item.appendChild(el("small", "next", "👉 Гасим первым"));
+    item.appendChild(progressBar(paidOf(d), d.total));
+    item.appendChild(el("small", "", "Выплачено " + rubles(paidOf(d)) + " из " + rubles(d.total)));
+    if (rest) item.appendChild(button("pay", "Внести платёж", function () { payDebt(d); }));
+    box.appendChild(item);
+  });
+  box.appendChild(button("link", "＋ Добавить долг", function () { editDebt(); }));
+  return box;
+}
 function card(g, nested) {
   var node = el("div", "card");
   node.appendChild(row(g, nested));
@@ -556,7 +644,13 @@ function render() {
       home.appendChild(button("add", "📲 Значок на экран телефона", function () { tg.addToHomeScreen(); }));
       main.appendChild(home);
     }
+    main.appendChild(debtCard());
+    var run = all.filter(function (g) { return /полумарафон/i.test(g.title) && kids(g.id).length; })[0];
     if (all.length) main.appendChild(el("p", "tip", "○ отметить сделанное · ▶ раскрыть · ⋯ изменить"));
+    if (run) {
+      main.appendChild(el("h2", "block", "🏃 Подготовка к полумарафону"));
+      main.appendChild(card(run, true));
+    }
     var roots = kids(0), big = roots.filter(function (g) { return kids(g.id).length; });
     big.forEach(function (g) {
       var head = el("div", "head"), p = progress(g);
@@ -564,27 +658,15 @@ function render() {
       more.setAttribute("aria-label", "Действия: " + g.title);
       head.append(el("h2", "", g.title + " · " + p[0] + " из " + p[1]), more);
       main.appendChild(head);
-      kids(g.id).forEach(function (k) { main.appendChild(card(k, true)); });
+      kids(g.id).filter(function (k) { return k !== run; }).forEach(function (k) { main.appendChild(card(k, true)); });
     });
-    roots.filter(function (g) { return !kids(g.id).length; }).forEach(function (g) { main.appendChild(card(g, true)); });
+    roots.filter(function (g) { return !kids(g.id).length && g !== run; }).forEach(function (g) { main.appendChild(card(g, true)); });
     if (!all.length) main.appendChild(el("p", "empty", "Пока пусто. Нажми «＋ Цель» и напиши главную цель."));
-  } else if (tab === "money") {
+  } else {
     main.appendChild(el("h1", "", "Деньги"));
     main.appendChild(el("p", "tip", "Получил деньги — жми «Приход», потратил — «Расход». Зелёная и красная цифры — итог за месяц."));
     main.appendChild(budgetCard());
     main.appendChild(moneyCard());
-  } else if (tab === "focus") {
-    main.appendChild(el("h1", "", "Фокус"));
-    var focused = all.filter(function (g) { return g.focus && !g.done; });
-    focused.forEach(function (g) { main.appendChild(card(g, false)); });
-    if (!focused.length) main.appendChild(el("p", "empty", "Здесь цели, по которым ты сейчас двигаешься. Нажми «⋯» у цели и выбери «В фокус»."));
-  } else {
-    main.appendChild(el("p", "tip", "Чтобы цель попала сюда, нажми у неё «⋯» и выбери доску."));
-    Object.keys(BOARDS).forEach(function (key) {
-      var found = all.filter(function (g) { return g.board === key && !g.done; });
-      main.appendChild(el("h1", "", BOARDS[key] + " · " + found.length));
-      found.forEach(function (g) { main.appendChild(card(g, false)); });
-    });
   }
   document.getElementById("fab").hidden = tab !== "goals";
   TABS.forEach(function (t) {
