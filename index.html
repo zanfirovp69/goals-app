@@ -40,6 +40,7 @@ nav button.on{color:var(--accent)}
 .sheet button{display:block;width:100%;text-align:left;padding:14px 12px;border-radius:10px}
 .sheet button.main{background:var(--accent);color:var(--on-accent);text-align:center;font-weight:600}
 .sheet button.danger{color:#ef5b5b}
+.sheet textarea{width:100%;height:40vh;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
 .sheet input{width:100%;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
@@ -127,11 +128,27 @@ function change(g, field, value) {
   if (tg && tg.isVersionAtLeast("6.1")) tg.HapticFeedback.selectionChanged();
   render();
 }
-function add(parent, title) {
-  var id = Date.now();
+var lastId = 0;
+function create(parent, title) {
+  var id = lastId = Math.max(Date.now(), lastId + 1); // при добавлении списком номера не должны совпасть
   goals[id] = {id: id, parent: parent, title: title, done: false, focus: false, board: ""};
   if (parent) { open[parent] = true; local("open", open); }
-  store.save(goals[id]); render();
+  store.save(goals[id]);
+  return id;
+}
+function add(parent, title) { create(parent, title); render(); }
+// Каждая строка списка — цель; «- » в начале делает её подцелью строки выше, «-- » — ещё уровнем ниже.
+function addList(parent, text) {
+  var stack = [];
+  text.split("\n").forEach(function (line) {
+    var m = line.match(/^\s*((?:-\s*)*)(.*)$/), title = m[2].trim().slice(0, 200);
+    if (!title) return;
+    var depth = Math.min(m[1].replace(/\s/g, "").length, stack.length);
+    var id = create(depth ? stack[depth - 1] : parent, title);
+    if (depth) open[stack[depth - 1]] = false; // недели добавляются свёрнутыми
+    stack.length = depth; stack.push(id);
+  });
+  open[parent] = true; local("open", open); render();
 }
 function remove(g) {
   var ids = [];
@@ -163,12 +180,23 @@ function ask(title, value, done) {
     setTimeout(function () { input.focus(); }, 50);
   });
 }
+function askList(g) {
+  sheet("Список подцелей для «" + g.title + "»", function (box, close) {
+    var input = el("textarea");
+    input.placeholder = "Каждая цель с новой строки.\n- строка с дефисом станет подцелью";
+    box.appendChild(input);
+    box.appendChild(button("main", "Добавить", function () {
+      if (input.value.trim()) { close(); addList(g.id, input.value); }
+    }));
+  });
+}
 function menu(g) {
   sheet(g.title, function (box, close) {
     function item(text, action, cls) {
       box.appendChild(button(cls || "", text, function () { close(); action(); }));
     }
     item("＋ Добавить подцель", function () { ask("Новая подцель", "", function (t) { add(g.id, t); }); });
+    item("📋 Добавить списком", function () { askList(g); });
     item(g.focus ? "★ Убрать из фокуса" : "⭐ В фокус", function () { change(g, "focus", !g.focus); });
     Object.keys(BOARDS).forEach(function (key) {
       item((g.board === key ? "✓ " : "") + BOARDS[key], function () { change(g, "board", g.board === key ? "" : key); });
