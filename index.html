@@ -54,6 +54,15 @@ nav button.on{color:var(--accent)}
 .head{display:flex;align-items:center;gap:8px;margin:6px 4px}
 .head h2{flex:1;font-size:18px;margin:0}
 .sheet label{display:block;color:var(--hint);font-size:13px;margin:0 4px 4px}
+.budget{background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.cells{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.cells div{background:var(--bg);border-radius:10px;padding:10px;color:var(--hint);font-size:13px}
+.cells b{display:block;color:var(--text);font-size:19px;margin-top:2px}
+.budget button.add{width:100%;background:var(--accent);color:var(--on-accent);border-radius:10px;padding:12px;font-weight:600}
+.budget button.link{width:100%;color:var(--hint);font-size:14px;padding:10px 0 0}
+.spend{display:flex;align-items:center;gap:8px;font-size:14px;padding-top:8px}
+.spend span{flex:1;overflow-wrap:anywhere}
+.spend small{color:var(--hint)}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
 </head>
@@ -125,6 +134,31 @@ var store = inTelegram ? {
   loadMoney: function (done) {
     tg.CloudStorage.getItem("money", function (err, value) { if (!err && value) money = JSON.parse(value); done(err); });
   },
+  loadBudget: function (done) {
+    tg.CloudStorage.getKeys(function (err, keys) {
+      if (err) return done(err);
+      keys = keys.filter(function (k) { return k === "wallet" || /^e\d+/.test(k); });
+      if (!keys.length) return done();
+      tg.CloudStorage.getItems(keys, function (err2, values) {
+        if (!err2) keys.forEach(function (k) {
+          if (!values[k]) return;
+          var v = JSON.parse(values[k]);
+          if (k === "wallet") wallet = v; else spends[v.id] = v;
+        });
+        done(err2);
+      });
+    });
+  },
+  saveWallet: function () {
+    var value = JSON.stringify(wallet);
+    push(function (done) { tg.CloudStorage.setItem("wallet", value, done); });
+  },
+  saveSpend: function (x) {
+    push(function (done) { tg.CloudStorage.setItem("e" + x.id, JSON.stringify(x), done); });
+  },
+  removeSpend: function (id) {
+    push(function (done) { tg.CloudStorage.removeItems(["e" + id], done); });
+  },
   saveMoney: function () {
     var value = JSON.stringify(money);
     push(function (done) { tg.CloudStorage.setItem("money", value, done); });
@@ -137,6 +171,10 @@ var store = inTelegram ? {
   save: function () { local("goals", goals); },
   loadMoney: function (done) { money = local("money") || {}; done(); },
   saveMoney: function () { local("money", money); },
+  loadBudget: function (done) { wallet = local("wallet") || {}; spends = local("spends") || {}; done(); },
+  saveWallet: function () { local("wallet", wallet); },
+  saveSpend: function () { local("spends", spends); },
+  removeSpend: function () { local("spends", spends); },
   remove: function () { local("goals", goals); }
 };
 
@@ -361,6 +399,80 @@ function editMoney() {
     }));
   });
 }
+// Бюджет: остатки (wallet) и каждая трата отдельной записью e<номер>.
+var wallet = {}, spends = {};
+var HOW = {card: "с карты", cash: "наличными"};
+function number(text) { var d = text.replace(/[^0-9]/g, ""); return d ? +d : undefined; }
+function field(box, name, value, numeric) {
+  var label = el("label", "", name), input = el("input");
+  if (numeric) input.inputMode = "numeric";
+  input.value = value === undefined ? "" : value;
+  label.appendChild(input); box.appendChild(label);
+  return input;
+}
+function addSpend(sum, how, note) {
+  var id = lastId = Math.max(Date.now(), lastId + 1), now = new Date();
+  spends[id] = {id: id, sum: sum, how: how, note: note, month: now.getFullYear() + "-" + two(now.getMonth() + 1), day: two(now.getDate()) + "." + two(now.getMonth() + 1)};
+  if (wallet[how] !== undefined) { wallet[how] -= sum; store.saveWallet(); }
+  store.saveSpend(spends[id]); render();
+}
+function removeSpend(x) {
+  delete spends[x.id];
+  if (wallet[x.how] !== undefined) { wallet[x.how] += x.sum; store.saveWallet(); }
+  store.removeSpend(x.id); render();
+}
+function newSpend() {
+  sheet("Новая трата", function (box, close) {
+    var sum = field(box, "Сколько, ₽", undefined, true), note = field(box, "На что (можно не писать)");
+    function pay(how) {
+      var n = number(sum.value);
+      if (!n) return toast("Напиши сумму");
+      close(); addSpend(n, how, note.value.trim().slice(0, 60));
+    }
+    box.appendChild(button("main", "Оплатил картой", function () { pay("card"); }));
+    box.appendChild(button("main", "Оплатил наличными", function () { pay("cash"); }));
+    box.lastChild.style.marginTop = "8px";
+  });
+}
+function editWallet() {
+  sheet("Сколько денег сейчас, ₽", function (box, close) {
+    var cash = field(box, "Наличными", wallet.cash, true), bank = field(box, "На карте", wallet.card, true);
+    box.appendChild(button("main", "Сохранить", function () {
+      wallet = {};
+      if (number(cash.value) !== undefined) wallet.cash = number(cash.value);
+      if (number(bank.value) !== undefined) wallet.card = number(bank.value);
+      store.saveWallet(); close(); render();
+    }));
+  });
+}
+function budgetCard() {
+  var box = el("div", "budget"), cells = el("div", "cells"), now = new Date();
+  var month = now.getFullYear() + "-" + two(now.getMonth() + 1);
+  var list = Object.keys(spends).map(function (k) { return spends[k]; }).sort(function (a, b) { return b.id - a.id; });
+  function spent(how) { return list.reduce(function (t, x) { return x.month === month && x.how === how ? t + x.sum : t; }, 0); }
+  function show(n) { return n === undefined ? "—" : n.toLocaleString("ru-RU") + " ₽"; }
+  box.appendChild(el("div", "", "👛 Бюджет"));
+  [["Наличные", wallet.cash], ["На карте", wallet.card], ["Потрачено наличными за месяц", spent("cash")], ["Потрачено с карты за месяц", spent("card")]].forEach(function (c) {
+    var cell = el("div", "", c[0]); cell.appendChild(el("b", "", show(c[1]))); cells.appendChild(cell);
+  });
+  box.appendChild(cells);
+  box.appendChild(button("add", "＋ Трата", newSpend));
+  list.slice(0, 5).forEach(function (x) {
+    var line = el("div", "spend"), text = el("span", "", x.note || "Трата");
+    text.appendChild(el("small", "", " · " + x.day + ", " + HOW[x.how]));
+    var del = button("more", "✕", function () {
+      sheet("Удалить трату " + show(x.sum) + "? Деньги вернутся в остаток.", function (b, close) {
+        b.appendChild(button("danger", "Да, удалить", function () { close(); removeSpend(x); }));
+        b.appendChild(button("", "Отмена", close));
+      });
+    });
+    del.setAttribute("aria-label", "Удалить трату");
+    line.append(text, el("b", "", show(x.sum)), del);
+    box.appendChild(line);
+  });
+  box.appendChild(button("link", "Изменить остатки", editWallet));
+  return box;
+}
 function card(g, nested) {
   var node = el("div", "card");
   node.appendChild(row(g, nested));
@@ -375,6 +487,7 @@ function render() {
     main.appendChild(el("div", "date", new Date().toLocaleDateString("ru-RU", {weekday: "long", day: "numeric", month: "long"})));
     if (all.length) main.appendChild(todayCard(all));
     main.appendChild(moneyCard());
+    main.appendChild(budgetCard());
     var roots = kids(0), big = roots.filter(function (g) { return kids(g.id).length; });
     big.forEach(function (g) {
       var head = el("div", "head"), p = progress(g);
@@ -416,7 +529,7 @@ store.load(function (err, loaded) {
     return;
   }
   goals = loaded;
-  store.loadMoney(function () { render(); });
+  store.loadMoney(function () { store.loadBudget(function () { render(); }); });
 });
 </script>
 </body>
