@@ -485,11 +485,15 @@ function column(how, title, list, month) {
   var minus = el("em", "", "−" + money2(spent, how));
   minus.title = "Траты за месяц";
   head.appendChild(minus);
+  if (cash && rate.idr) {
+    // наличные пересчитываются по курсу того дня, когда записана трата
+    var rub = now.reduce(function (t, x) { return t + x.sum / (x.rate || rate.idr); }, 0);
+    head.appendChild(el("em", "", "≈ " + money2(rub)));
+  }
   own.appendChild(head);
   own.appendChild(el("b", "", wallet[how] === undefined ? "Вписать" : money2(wallet[how], how)));
   if (cash) {
     if (inRub(wallet.cash, rate.idr)) own.appendChild(el("i", "", inRub(wallet.cash, rate.idr)));
-    own.appendChild(el("i", "", rate.idr ? "1 ₽ = " + Math.round(rate.idr) + " Rp" : "курс не загружен"));
   }
   col.appendChild(own);
   col.appendChild(button("add", "＋ Трата", function () { newSpend(how); }));
@@ -516,7 +520,6 @@ function budgetCard() {
   box.appendChild(el("div", "", "👛 Бюджет"));
   cols.append(column("cash", "💵 Наличные", list, month), column("card", "💳 Деньги на карте", list, month));
   box.appendChild(cols);
-  if (rate.idr) box.appendChild(el("div", "date", "Курс на " + rate.date.split("-").reverse().join(".")));
   return box;
 }
 function card(g, nested) {
