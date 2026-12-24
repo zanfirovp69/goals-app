@@ -506,6 +506,12 @@ function card(g, nested) {
 }
 
 var ready = false;
+// Значок на экране телефона: Telegram умеет это с версии 8.0 и только на мобильных.
+var homeStatus = "";
+if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && tg.checkHomeScreenStatus) {
+  tg.onEvent("homeScreenAdded", function () { homeStatus = "added"; render(); });
+  tg.checkHomeScreenStatus(function (s) { homeStatus = s; render(); });
+}
 function render() {
   if (!ready) return;
   var main = document.getElementById("main"), nav = document.getElementById("nav");
@@ -516,6 +522,11 @@ function render() {
     if (all.length) main.appendChild(todayCard(all));
     main.appendChild(moneyCard());
     main.appendChild(budgetCard());
+    if (homeStatus === "unknown" || homeStatus === "missed") {
+      var home = el("div", "budget");
+      home.appendChild(button("add", "📲 Значок на экран телефона", function () { tg.addToHomeScreen(); }));
+      main.appendChild(home);
+    }
     var roots = kids(0), big = roots.filter(function (g) { return kids(g.id).length; });
     big.forEach(function (g) {
       var head = el("div", "head"), p = progress(g);
