@@ -56,15 +56,19 @@ nav button.on{color:var(--accent)}
 .head h2{flex:1;font-size:18px;margin:0}
 .sheet label{display:block;color:var(--hint);font-size:13px;margin:0 4px 4px}
 .budget{background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:14px}
-.cells{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
-.cells button{text-align:left;border:1px solid var(--accent)}
-.cells div,.cells button{background:var(--bg);border-radius:10px;padding:10px;color:var(--hint);font-size:13px}
-.cells b{display:block;color:var(--text);font-size:19px;margin-top:2px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;align-items:start}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.col h3{font-size:14px;margin:0}
+.col .own,.col .total{background:var(--bg);border-radius:10px;padding:10px;text-align:left;color:var(--hint);font-size:13px}
+.col .own{border:1px solid var(--accent);min-height:108px}
+.col .total{min-height:80px}
+.col .own b,.col .total b{display:block;color:var(--text);font-size:18px;margin-top:2px;overflow-wrap:anywhere}
+.col i{display:block;font-style:normal;margin-top:2px}
 .budget button.add{width:100%;background:var(--accent);color:var(--on-accent);border-radius:10px;padding:12px;font-weight:600}
-.budget button.link{width:100%;color:var(--hint);font-size:14px;padding:10px 0 0}
 .cells i{display:block;font-style:normal;margin-top:2px}
-.spend{display:flex;align-items:center;gap:8px;font-size:14px;padding-top:8px}
-.spend span{flex:1;overflow-wrap:anywhere}
+.spend{display:flex;align-items:center;gap:4px;font-size:13px;border-top:1px solid #8883;padding-top:6px}
+.spend span{flex:1;min-width:0;overflow-wrap:anywhere}
+.spend b,.spend small{display:block}
 .spend small{color:var(--hint)}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
@@ -444,23 +448,18 @@ function removeSpend(x) {
   if (wallet[x.how] !== undefined) { wallet[x.how] += x.sum; store.saveWallet(); }
   store.removeSpend(x.id); render();
 }
-function newSpend() {
-  sheet("Новая трата", function (box, close) {
-    var sum = field(box, "Сколько (картой в рублях, наличными в рупиях)", undefined, true);
+function newSpend(how) {
+  var cash = how === "cash";
+  sheet(cash ? "Трата наличными" : "Трата с карты", function (box, close) {
+    var sum = field(box, cash ? "Сколько, рупии (Rp)" : "Сколько, рубли (₽)", undefined, true);
     var hint = box.appendChild(el("label", "", ""));
-    sum.oninput = function () {
-      var n = number(sum.value);
-      hint.textContent = n && rate.idr ? "Если наличными: " + money2(n, "cash") + " " + inRub(n, rate.idr) : "";
-    };
+    if (cash) sum.oninput = function () { var n = number(sum.value); hint.textContent = n ? inRub(n, rate.idr) : ""; };
     var note = field(box, "На что (можно не писать)");
-    function pay(how) {
+    box.appendChild(button("main", "Записать трату", function () {
       var n = number(sum.value);
       if (!n) return toast("Напиши сумму");
       close(); addSpend(n, how, note.value.trim().slice(0, 60));
-    }
-    box.appendChild(button("main", "Оплатил картой", function () { pay("card"); }));
-    box.appendChild(button("main", "Оплатил наличными", function () { pay("cash"); }));
-    box.lastChild.style.marginTop = "8px";
+    }));
   });
 }
 function editWallet() {
@@ -474,41 +473,50 @@ function editWallet() {
     }));
   });
 }
-function budgetCard() {
-  var box = el("div", "budget"), cells = el("div", "cells"), now = new Date();
-  var month = now.getFullYear() + "-" + two(now.getMonth() + 1);
-  var list = Object.keys(spends).map(function (k) { return spends[k]; }).sort(function (a, b) { return b.id - a.id; });
-  function mine(how) { return list.filter(function (x) { return x.month === month && x.how === how; }); }
-  function spent(how) { return mine(how).reduce(function (t, x) { return t + x.sum; }, 0); }
-  // траты наличными пересчитываются по курсу того дня, когда записаны
-  var cashRub = mine("cash").reduce(function (t, x) { return t + ((x.rate || rate.idr) ? x.sum / (x.rate || rate.idr) : 0); }, 0);
-  box.appendChild(el("div", "", "👛 Бюджет"));
-  [["Наличные", money2(wallet.cash, "cash"), inRub(wallet.cash, rate.idr)], ["На карте", money2(wallet.card)],
-   ["Потрачено наличными за месяц", money2(spent("cash"), "cash"), rate.idr ? "≈ " + money2(cashRub) : ""], ["Потрачено с карты за месяц", money2(spent("card"))]].forEach(function (c) {
-    // остатки вписываются нажатием прямо на клетку
-    var own = c[0] === "Наличные" || c[0] === "На карте";
-    var cell = own ? button("", c[0] + " ✎", editWallet) : el("div", "", c[0]);
-    cell.appendChild(el("b", "", own && c[1] === "—" ? "Вписать" : c[1]));
-    if (c[2]) cell.appendChild(el("i", "", c[2]));
-    cells.appendChild(cell);
-  });
-  box.appendChild(cells);
-  box.appendChild(button("add", "＋ Трата", newSpend));
-  list.slice(0, 5).forEach(function (x) {
-    var line = el("div", "spend"), text = el("span", "", x.note || "Трата");
-    text.appendChild(el("small", "", " · " + x.day + ", " + HOW[x.how] + (x.how === "cash" && (x.rate || rate.idr) ? ", " + inRub(x.sum, x.rate || rate.idr) : "")));
+function column(how, title, list, month) {
+  var cash = how === "cash", col = el("div", "col");
+  var mine = list.filter(function (x) { return x.how === how; });
+  var now = mine.filter(function (x) { return x.month === month; });
+  var spent = now.reduce(function (t, x) { return t + x.sum; }, 0);
+  col.appendChild(el("h3", "", title));
+  var own = button("own", "Остаток ✎", editWallet);
+  own.appendChild(el("b", "", wallet[how] === undefined ? "Вписать" : money2(wallet[how], how)));
+  if (cash) {
+    if (inRub(wallet.cash, rate.idr)) own.appendChild(el("i", "", inRub(wallet.cash, rate.idr)));
+    own.appendChild(el("i", "", rate.idr ? "1 ₽ = " + Math.round(rate.idr) + " Rp" : "курс не загружен"));
+  }
+  col.appendChild(own);
+  var total = el("div", "total", "Потрачено за месяц");
+  total.appendChild(el("b", "", money2(spent, how)));
+  // наличные пересчитываются по курсу того дня, когда записана трата
+  var rub = now.reduce(function (t, x) { return t + ((x.rate || rate.idr) ? x.sum / (x.rate || rate.idr) : 0); }, 0);
+  if (cash && rate.idr) total.appendChild(el("i", "", "≈ " + money2(rub)));
+  col.appendChild(total);
+  col.appendChild(button("add", "＋ Трата", function () { newSpend(how); }));
+  mine.slice(0, 5).forEach(function (x) {
+    var line = el("div", "spend"), text = el("span", "", "");
+    text.appendChild(el("b", "", money2(x.sum, how)));
+    text.appendChild(el("small", "", (cash && (x.rate || rate.idr) ? inRub(x.sum, x.rate || rate.idr) + " · " : "") + x.day + (x.note ? " · " + x.note : "")));
     var del = button("more", "✕", function () {
-      sheet("Удалить трату " + money2(x.sum, x.how) + "? Деньги вернутся в остаток.", function (b, close) {
+      sheet("Удалить трату " + money2(x.sum, how) + "? Деньги вернутся в остаток.", function (b, close) {
         b.appendChild(button("danger", "Да, удалить", function () { close(); removeSpend(x); }));
         b.appendChild(button("", "Отмена", close));
       });
     });
     del.setAttribute("aria-label", "Удалить трату");
-    line.append(text, el("b", "", money2(x.sum, x.how)), del);
-    box.appendChild(line);
+    line.append(text, del);
+    col.appendChild(line);
   });
-  box.appendChild(button("link", "Изменить остатки", editWallet));
-  box.appendChild(el("div", "date", rate.idr ? "Курс на " + rate.date + ": 1 ₽ = " + Math.round(rate.idr) + " Rp" : "Курс пока не загружен"));
+  return col;
+}
+function budgetCard() {
+  var box = el("div", "budget"), cols = el("div", "cols"), now = new Date();
+  var month = now.getFullYear() + "-" + two(now.getMonth() + 1);
+  var list = Object.keys(spends).map(function (k) { return spends[k]; }).sort(function (a, b) { return b.id - a.id; });
+  box.appendChild(el("div", "", "👛 Бюджет"));
+  cols.append(column("cash", "💵 Наличные", list, month), column("card", "💳 Деньги на карте", list, month));
+  box.appendChild(cols);
+  if (rate.idr) box.appendChild(el("div", "date", "Курс на " + rate.date.split("-").reverse().join(".")));
   return box;
 }
 function card(g, nested) {
