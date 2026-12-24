@@ -59,10 +59,10 @@ nav button.on{color:var(--accent)}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;align-items:start}
 .col{display:flex;flex-direction:column;gap:8px;min-width:0}
 .col h3{font-size:14px;margin:0}
-.col .own,.col .total{background:var(--bg);border-radius:10px;padding:10px;text-align:left;color:var(--hint);font-size:13px}
-.col .own{border:1px solid var(--accent);min-height:108px}
-.col .total{min-height:80px}
-.col .own b,.col .total b{display:block;color:var(--text);font-size:18px;margin-top:2px;overflow-wrap:anywhere}
+.col .own{background:var(--bg);border:1px solid var(--accent);border-radius:10px;padding:10px;min-height:108px;text-align:left;color:var(--hint);font-size:13px}
+.col .own b{display:block;color:var(--text);font-size:18px;margin-top:2px;overflow-wrap:anywhere}
+.col .head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 6px}
+.col em{font-style:normal;font-size:12px;color:#ef8b8b;white-space:nowrap}
 .col i{display:block;font-style:normal;margin-top:2px}
 .budget button.add{width:100%;background:var(--accent);color:var(--on-accent);border-radius:10px;padding:12px;font-weight:600}
 .cells i{display:block;font-style:normal;margin-top:2px}
@@ -479,19 +479,19 @@ function column(how, title, list, month) {
   var now = mine.filter(function (x) { return x.month === month; });
   var spent = now.reduce(function (t, x) { return t + x.sum; }, 0);
   col.appendChild(el("h3", "", title));
-  var own = button("own", "Остаток ✎", editWallet);
+  var own = button("own", "", editWallet);
+  var head = el("span", "head", "Остаток ✎");
+  // траты за месяц — маленькой цифрой рядом
+  var minus = el("em", "", "−" + money2(spent, how));
+  minus.title = "Траты за месяц";
+  head.appendChild(minus);
+  own.appendChild(head);
   own.appendChild(el("b", "", wallet[how] === undefined ? "Вписать" : money2(wallet[how], how)));
   if (cash) {
     if (inRub(wallet.cash, rate.idr)) own.appendChild(el("i", "", inRub(wallet.cash, rate.idr)));
     own.appendChild(el("i", "", rate.idr ? "1 ₽ = " + Math.round(rate.idr) + " Rp" : "курс не загружен"));
   }
   col.appendChild(own);
-  var total = el("div", "total", "Потрачено за месяц");
-  total.appendChild(el("b", "", money2(spent, how)));
-  // наличные пересчитываются по курсу того дня, когда записана трата
-  var rub = now.reduce(function (t, x) { return t + ((x.rate || rate.idr) ? x.sum / (x.rate || rate.idr) : 0); }, 0);
-  if (cash && rate.idr) total.appendChild(el("i", "", "≈ " + money2(rub)));
-  col.appendChild(total);
   col.appendChild(button("add", "＋ Трата", function () { newSpend(how); }));
   mine.slice(0, 5).forEach(function (x) {
     var line = el("div", "spend"), text = el("span", "", "");
