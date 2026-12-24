@@ -56,7 +56,8 @@ nav button.on{color:var(--accent)}
 .sheet label{display:block;color:var(--hint);font-size:13px;margin:0 4px 4px}
 .budget{background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:14px}
 .cells{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
-.cells div{background:var(--bg);border-radius:10px;padding:10px;color:var(--hint);font-size:13px}
+.cells button{text-align:left;border:1px solid var(--accent)}
+.cells div,.cells button{background:var(--bg);border-radius:10px;padding:10px;color:var(--hint);font-size:13px}
 .cells b{display:block;color:var(--text);font-size:19px;margin-top:2px}
 .budget button.add{width:100%;background:var(--accent);color:var(--on-accent);border-radius:10px;padding:12px;font-weight:600}
 .budget button.link{width:100%;color:var(--hint);font-size:14px;padding:10px 0 0}
@@ -476,7 +477,10 @@ function budgetCard() {
   box.appendChild(el("div", "", "👛 Бюджет"));
   [["Наличные", money2(wallet.cash, "cash"), inRub(wallet.cash, rate.idr)], ["На карте", money2(wallet.card)],
    ["Потрачено наличными за месяц", money2(spent("cash"), "cash"), rate.idr ? "≈ " + money2(cashRub) : ""], ["Потрачено с карты за месяц", money2(spent("card"))]].forEach(function (c) {
-    var cell = el("div", "", c[0]); cell.appendChild(el("b", "", c[1]));
+    // остатки вписываются нажатием прямо на клетку
+    var own = c[0] === "Наличные" || c[0] === "На карте";
+    var cell = own ? button("", c[0] + " ✎", editWallet) : el("div", "", c[0]);
+    cell.appendChild(el("b", "", own && c[1] === "—" ? "Вписать" : c[1]));
     if (c[2]) cell.appendChild(el("i", "", c[2]));
     cells.appendChild(cell);
   });
