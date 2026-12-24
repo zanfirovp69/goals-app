@@ -42,6 +42,7 @@ nav button.on{color:var(--accent)}
 .sheet button.danger{color:#ef5b5b}
 .sheet textarea{width:100%;height:40vh;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
 .sheet input{width:100%;font:inherit;padding:14px;border-radius:10px;border:1px solid #8886;background:var(--bg);color:var(--text);margin-bottom:10px}
+.status{position:fixed;left:0;right:0;top:0;background:var(--accent);color:var(--on-accent);text-align:center;font-size:14px;padding:8px;z-index:3}
 .toast{position:fixed;left:12px;right:12px;top:12px;background:#b03a3a;color:#fff;border-radius:10px;padding:12px;z-index:3}
 </style>
 </head>
@@ -69,6 +70,29 @@ function local(key, value) {
   } catch (e) { return null; }
 }
 
+// Telegram не принимает много записей подряд: пишем по одной и повторяем, пока не получится.
+var queue = [], busy = false, fails = 0, notice = null;
+function push(job) { queue.push(job); pump(); }
+function pump() {
+  if (busy) return;
+  if (!queue.length) {
+    if (notice) { notice.remove(); notice = null; if (tg.isVersionAtLeast("6.2")) tg.disableClosingConfirmation(); }
+    return;
+  }
+  busy = true;
+  if (!notice) {
+    notice = document.body.appendChild(el("div", "status"));
+    if (tg.isVersionAtLeast("6.2")) tg.enableClosingConfirmation();
+  }
+  notice.textContent = "Сохраняю, осталось " + queue.length + ". Не закрывай приложение.";
+  queue[0](function (err) {
+    if (!err) { queue.shift(); fails = 0; busy = false; return pump(); }
+    var wait = /(\d+)/.exec(String(err));
+    if (++fails === 5) toast("Пока не сохраняется: " + err);
+    setTimeout(function () { busy = false; pump(); }, 1000 * (wait ? +wait[1] + 1 : Math.min(fails * 2, 30)));
+  });
+}
+
 // Каждая цель лежит в своём ключе: в облаке Telegram у значения есть предел длины.
 var store = inTelegram ? {
   load: function (done) {
@@ -85,10 +109,10 @@ var store = inTelegram ? {
     });
   },
   save: function (g) {
-    tg.CloudStorage.setItem("g" + g.id, JSON.stringify(g), function (err) { if (err) toast("Не сохранилось: " + err); });
+    push(function (done) { tg.CloudStorage.setItem("g" + g.id, JSON.stringify(g), done); });
   },
   remove: function (ids) {
-    tg.CloudStorage.removeItems(ids.map(function (id) { return "g" + id; }), function (err) { if (err) toast("Не удалилось: " + err); });
+    push(function (done) { tg.CloudStorage.removeItems(ids.map(function (id) { return "g" + id; }), done); });
   }
 } : {
   load: function (done) { done(null, local("goals") || {}); },
@@ -146,8 +170,10 @@ function addList(parent, text) {
     var m = line.match(/^\s*((?:-\s*)*)(.*)$/), title = m[2].trim().slice(0, 200);
     if (!title) return;
     var depth = Math.min(m[1].replace(/\s/g, "").length, stack.length);
-    var id = create(depth ? stack[depth - 1] : parent, title);
-    if (depth) open[stack[depth - 1]] = false; // недели добавляются свёрнутыми
+    var up = depth ? stack[depth - 1] : parent;
+    var same = kids(up).filter(function (g) { return g.title === title; })[0]; // повторная вставка не создаёт копии
+    var id = same ? same.id : create(up, title);
+    if (depth) open[up] = false; // недели добавляются свёрнутыми
     stack.length = depth; stack.push(id);
   });
   open[parent] = true; local("open", open); render();
